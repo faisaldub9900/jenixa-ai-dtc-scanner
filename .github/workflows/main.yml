@@ -51,12 +51,26 @@ jobs:
             cat package.json
           } > diagnostics/startup-report.txt
 
-      - name: Apply TypeScript fixes from uploaded source
+      - name: Apply TypeScript fixes and enable TanStack SPA shell
         shell: bash
         run: |
           sed -i '1s/^import React, {/import {/' src/components/trading/dtc-ribbon-controls.tsx
           sed -i '1s/^import React, {/import {/' src/components/trading/dtc-scanner-section.tsx
           sed -i "s/status: 'pending'/status: 'pending' as const/" src/lib/trading/store.ts
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("vite.config.ts")
+          s = p.read_text()
+          old = "tanstackStart()"
+          new = "tanstackStart({ spa: { enabled: true } })"
+          if new not in s:
+              if old not in s:
+                  raise SystemExit("Could not locate tanstackStart() in vite.config.ts")
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("Enabled TanStack Start SPA shell generation.")
+          PY
+          grep -n "tanstackStart" vite.config.ts
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -105,15 +119,34 @@ jobs:
         shell: bash
         run: |
           echo "Built client output:"
-          find dist/client -maxdepth 2 -type f | sort | head -100
-          test -f dist/client/index.html || { echo "Build did not produce dist/client/index.html; refusing to package a placeholder app"; exit 1; }
+          find dist/client -maxdepth 3 -type f | sort | head -150
+          test -s dist/client/_shell.html || { echo "TanStack SPA shell was not generated at dist/client/_shell.html"; exit 1; }
           rm -rf www
           mkdir -p www
           cp -a dist/client/. www/
+          cp dist/client/_shell.html www/index.html
           test -s www/index.html
           echo "Capacitor web assets staged:"
           du -sh www
-          grep -oE 'src="[^"]+|href="[^"]+' www/index.html | head -20 || true
+          echo "Generated Android entry page:"
+          grep -oE 'src="[^"]+|href="[^"]+' www/index.html | head -30 || true
+          echo "Checking all referenced local JS/CSS assets exist..."
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("www/index.html").read_text()
+          refs = re.findall(r'''(?:src|href)="(/?[^"]+\.(?:js|css)(?:\?[^"]*)?)"''', html)
+          missing = []
+          for ref in refs:
+              clean = ref.split("?", 1)[0].lstrip("/")
+              if clean.startswith(("http:", "https:", "//")):
+                  continue
+              if not (Path("www") / clean).is_file():
+                  missing.append(ref)
+          if missing:
+              raise SystemExit("Missing local assets: " + ", ".join(missing))
+          print(f"Verified {len(refs)} local JS/CSS references.")
+          PY
 
       - name: Type check (report only)
         continue-on-error: true
@@ -130,31 +163,22 @@ jobs:
           if [ ! -d android ]; then pnpm exec cap add android; fi
           pnpm exec cap sync android
 
-      - name: Create Jenixa launcher icon
+      - name: Create Jenixa launcher icon from original brand asset
         shell: bash
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y imagemagick
-          cat > /tmp/jenixa-icon.svg <<'SVG'
-          <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-            <defs>
-              <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#071B3A"/><stop offset="1" stop-color="#7C3AED"/></linearGradient>
-            </defs>
-            <rect width="512" height="512" rx="112" fill="url(#g)"/>
-            <circle cx="256" cy="256" r="174" fill="none" stroke="#38D6E8" stroke-width="14" opacity=".9"/>
-            <path d="M300 132v174c0 70-34 104-101 104-38 0-69-13-93-38l43-48c13 15 28 23 47 23 27 0 41-15 41-45V132z" fill="#fff"/>
-            <path d="M334 174l-45 45 45 45 45-45z" fill="#38D6E8"/>
-          </svg>
-          SVG
+          test -s public/icon-512.png || { echo "Original public/icon-512.png is missing"; exit 1; }
           for spec in "mipmap-mdpi 48" "mipmap-hdpi 72" "mipmap-xhdpi 96" "mipmap-xxhdpi 144" "mipmap-xxxhdpi 192"; do
             set -- $spec
             dir="android/app/src/main/res/$1"
             mkdir -p "$dir"
-            convert -background none /tmp/jenixa-icon.svg -resize "${2}x${2}" "$dir/ic_launcher.png"
+            convert public/icon-512.png -resize "${2}x${2}" "$dir/ic_launcher.png"
             cp "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
           done
           mkdir -p android/app/src/main/res/drawable
-          convert -background none /tmp/jenixa-icon.svg -resize 192x192 android/app/src/main/res/drawable/ic_launcher_foreground.png
+          convert public/icon-512.png -resize 192x192 android/app/src/main/res/drawable/ic_launcher_foreground.png
+          grep -R 'android:icon="@mipmap/ic_launcher"' android/app/src/main/AndroidManifest.xml
 
       - name: Build debug APK
         working-directory: android
@@ -171,6 +195,7 @@ jobs:
           retention-days: 14
 
       - name: Upload startup diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jenixa-startup-diagnostics
