@@ -44,9 +44,9 @@ jobs:
             echo "=== Startup message source ==="
             grep -RniE "Jenixa AI is starting|Please check your internet connection|reopen the app" src public index.html 2>/dev/null || true
             echo "=== App source files ==="
-            find src -maxdepth 3 -type f | sort
+            find src -maxdepth 3 -type f 2>/dev/null | sort || true
             echo "=== Existing brand/icon images ==="
-            find public src android -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.webp' -o -iname '*.svg' \) 2>/dev/null | head -200
+            find public src android -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.webp' -o -iname '*.svg' \) 2>/dev/null | head -200 || true
             echo "=== package.json ==="
             cat package.json
           } > diagnostics/startup-report.txt
