@@ -74,6 +74,20 @@ jobs:
       - name: Build web app
         run: pnpm run build
 
+      - name: Stage built web app for Capacitor
+        shell: bash
+        run: |
+          echo "Built client output:"
+          find dist/client -maxdepth 2 -type f | sort | head -100
+          test -f dist/client/index.html || { echo "Build did not produce dist/client/index.html; refusing to package a placeholder app"; exit 1; }
+          rm -rf www
+          mkdir -p www
+          cp -a dist/client/. www/
+          test -s www/index.html
+          echo "Capacitor web assets staged:"
+          du -sh www
+          grep -oE 'src="[^"]+|href="[^"]+' www/index.html | head -20 || true
+
       - name: Type check (report only)
         continue-on-error: true
         run: pnpm run typecheck
