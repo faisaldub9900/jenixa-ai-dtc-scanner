@@ -20,6 +20,25 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Extract uploaded project ZIP (if source is not at repository root)
+        shell: bash
+        run: |
+          if [ ! -f package.json ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)"
+            if [ -z "$ZIP_FILE" ]; then
+              echo "No package.json or project ZIP found. Upload the Jenixa AI project ZIP to the repository root."
+              exit 1
+            fi
+            mkdir -p /tmp/jenixa-source
+            unzip -q "$ZIP_FILE" -d /tmp/jenixa-source
+            if [ -f /tmp/jenixa-source/jenixa_work/package.json ]; then
+              rsync -a /tmp/jenixa-source/jenixa_work/ ./
+            else
+              echo "ZIP does not contain jenixa_work/package.json."
+              exit 1
+            fi
+          fi
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
