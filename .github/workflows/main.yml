@@ -26,7 +26,7 @@ jobs:
           if [ ! -f package.json ]; then
             ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)"
             if [ -z "$ZIP_FILE" ]; then
-              echo "No package.json or project ZIP found. Upload the Jenixa AI project ZIP to the repository root."
+              echo "No package.json or project ZIP found."
               exit 1
             fi
             mkdir -p /tmp/jenixa-source
@@ -38,6 +38,22 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: Diagnose app startup and Capacitor configuration
+        shell: bash
+        run: |
+          echo "=== package.json ==="
+          cat package.json
+          echo "=== Capacitor config files ==="
+          for f in capacitor.config.ts capacitor.config.js capacitor.config.json; do
+            if [ -f "$f" ]; then echo "--- $f ---"; sed -n '1,220p' "$f"; fi
+          done
+          echo "=== Startup error message location ==="
+          grep -RniE "Jenixa AI is starting|Please check your internet connection|reopen the app" src public index.html 2>/dev/null || true
+          echo "=== HTML entry ==="
+          sed -n '1,180p' index.html 2>/dev/null || true
+          echo "=== App entry candidates ==="
+          find src -maxdepth 3 -type f | sort | head -100
 
       - name: Apply TypeScript fixes from uploaded source
         shell: bash
