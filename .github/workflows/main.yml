@@ -74,6 +74,33 @@ jobs:
       - name: Build web app
         run: pnpm run build
 
+      - name: Inspect TanStack Start output and app entry points
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p diagnostics/source diagnostics/build
+          for f in vite.config.ts tsconfig.json src/router.tsx src/routes/__root.tsx src/routes/index.tsx src/client.tsx src/server.tsx src/start.ts; do
+            if [ -f "$f" ]; then cp --parents "$f" diagnostics/source/; fi
+          done
+          {
+            echo "=== Vite config ==="; cat vite.config.ts 2>/dev/null || true
+            echo "=== Router ==="; cat src/router.tsx 2>/dev/null || true
+            echo "=== Root route ==="; cat src/routes/__root.tsx 2>/dev/null || true
+            echo "=== Index route ==="; cat src/routes/index.tsx 2>/dev/null || true
+            echo "=== Build tree ==="; find dist -maxdepth 4 -type f -printf '%p %s bytes\\n' 2>/dev/null | sort | head -250
+          } > diagnostics/build/mobile-build-inspection.txt
+          cp -a dist/client diagnostics/build/ 2>/dev/null || true
+          cp -a dist/server diagnostics/build/ 2>/dev/null || true
+
+      - name: Upload mobile build inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jenixa-mobile-build-inspection
+          path: diagnostics
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Stage built web app for Capacitor
         shell: bash
         run: |
